@@ -1,82 +1,109 @@
 # Aligner Viewer
 
-A local web page for inspecting the phoneme-group alignments produced by
-`prepare_quran_dataset.forced_aligner.force_align`. It draws each waveform,
-shades the detected groups with their text, and plays the whole clip, a single
-group, or from any point you drag the playhead to.
+A local web page that shows how
+[`force_align`](https://github.com/obadx/prepare-quran-dataset/pull/50) splits a
+Quran recitation into phoneme groups. You add a folder of recordings, and for
+each one you see:
 
-This tool lives outside `prepare-quran-dataset` and imports the aligner from it,
-so run it with that project's environment.
+- the waveform, shaded by the detected groups, with each group's text on it;
+- under it, the model's own output (one spike per letter), so you can compare
+  what the model hears with what the alignment adds: a start and end for every
+  group.
 
-## Use
+Click a group to hear it alone, or play the whole clip and drag the playhead.
+
+## Run it
+
+### 1. Once: get the aligner
+
+The viewer uses the aligner and its Python environment from
+`prepare-quran-dataset`. Put both repos side by side:
+
+```
+Quran-Mualim/
+├── aligner-viewer/
+└── prepare-quran-dataset/
+```
+
+Then, in `prepare-quran-dataset`:
 
 ```bash
+git checkout forced-aligner   # until PR #50 is merged into fastconformer
+uv sync
+```
+
+### 2. Start the viewer
+
+```bash
+cd aligner-viewer
 ./run.sh
 ```
 
-`run.sh` uses the environment of `../prepare-quran-dataset` (set
-`PREPARE_QURAN_DATASET=/path/to/repo` if it lives elsewhere) and passes any
-options through to `viewer.py`. If the port is taken, the next free one is used
-and printed.
+The page opens in your browser. The model loads in the background, and the
+first run downloads it from Hugging Face.
 
-The page opens in your browser while the model loads in the background. Then:
+If port 8000 is taken, the viewer picks the next free one and prints it.
+Stop it with `Ctrl+C`.
 
-1. Click **إضافة مجلد** (Add folder), or drag a folder onto the page.
-2. Each audio file in it (wav, mp3, flac, ogg, m4a, opus) is aligned one by one.
-   A file shows up as soon as it is ready; a progress bar tracks the rest.
-3. Add more folders at any time. The side panel groups files by folder and
-   has a search box.
+### 3. Add recordings
 
-Files are sent to the local server only and are not stored. Their results are
-cached (next section), so reloading the page or adding the same folder again
-is quick.
+Click **إضافة مجلد** (Add folder), or drag a folder onto the page. Audio files
+(wav, mp3, flac, ogg, m4a, opus) are aligned one by one; each shows up in the
+side panel when it is ready.
+
+Files you checked before open at once, marked **محفوظ** (saved): see
+[Cache](#cache).
+
+## If something goes wrong
+
+| You see | Do this |
+| --- | --- |
+| `Cannot find .../prepare-quran-dataset/.venv` | Run `uv sync` in `prepare-quran-dataset`, or point to it: `PREPARE_QURAN_DATASET=/path/to/repo ./run.sh` |
+| `No module named 'prepare_quran_dataset.forced_aligner'` (in the terminal or on the page) | `prepare-quran-dataset` is on another branch: `git checkout forced-aligner` |
+| The page says the model could not load | Check your internet connection (first run), then restart `./run.sh` |
+| A file shows **فشلت المحاذاة** (alignment failed) | Its error is written under the waveform |
 
 ## Cache
 
-Each result is kept in `~/.cache/aligner-viewer/` (or `$XDG_CACHE_HOME`), named
-by a SHA-256 of the audio bytes together with the model, the transcript if any,
-and the viewer's `CACHE_VERSION`. So:
+Every result is saved in `~/.cache/aligner-viewer/`, named by a fingerprint
+(SHA-256) of the audio, the model, and the transcript if any. So:
 
-- a file seen before is shown at once, marked **محفوظ**, without running the model,
-  even if it was renamed or moved;
-- a file whose audio changed, another `--model`, or a new transcript is aligned
-  again;
-- **أعد المحاذاة** (Re-align) under the groups runs the model on the open file
-  again and replaces its cached result.
+- a file seen before opens at once, even if renamed or moved;
+- a file whose audio changed is aligned again;
+- **أعد المحاذاة** (Re-align), under the groups, runs the model again on the
+  open file.
 
-Bump `CACHE_VERSION` in `viewer.py` when a change alters what an alignment
-produces. Use `--cache-dir DIR` to keep the cache elsewhere, `--no-cache` to
-always run the model, or delete the folder to clear it.
+To clear the cache, delete that folder.
 
-Phonemes come from the model's own greedy output unless you pass
-`--transcripts transcripts.json`, which maps a file name (or relative path such
-as `tlog-20/1_5.flac`) to its phoneme script:
+## Options
 
-```json
-{"test.wav": "ءِننننَللَااهَ..."}
-```
+Pass these after `./run.sh`:
 
-The greedy output sometimes holds a diacritic with no letter before it, or two
-diacritics on one letter. These fit no phoneme group, so they are dropped
-before alignment and the page lists them. Transcripts are not cleaned this way:
-a malformed transcript still fails, with its error shown.
+| Option | What it does |
+| --- | --- |
+| `path/to/folder` | Align this folder at start-up instead of from the page |
+| `--transcripts file.json` | Align against known phonemes, `{"1_5.flac": "ءِييَاكَ..."}`, instead of the model's own output |
+| `--model ID` | Another Hub model or local checkpoint (default `obadx/muaalem-model-v3_2`) |
+| `--model-type fastconformer` | For FastConformer models (default `w2v2-bert`) |
+| `--port N` | Start from another port (default 8000) |
+| `--no-browser` | Do not open the browser |
+| `--no-cache` | Always run the model |
+| `--cache-dir DIR` | Keep the cache elsewhere |
+| `--save-data out.json` / `--from-data out.json` | Save start-up results to one file, and reopen it later without the model |
 
-## Other options
+Notes:
 
-```bash
-# Align folders at start-up instead of from the page
-./run.sh path/to/folder
-# ...and keep the results to reopen them instantly later
-./run.sh path/to/folder --save-data aligned.json
-./run.sh --from-data aligned.json
-```
-
-`--model-type {w2v2-bert,fastconformer}`, `--model` (Hub id or local
-checkpoint, default `obadx/muaalem-model-v3_2`), `--batch-size`, `--host`,
-`--port` (default 8000, or the next free one), `--no-browser`.
+- Without `--transcripts`, a few stray diacritics in the model's output may
+  fit no group (a mark with no letter before it). They are dropped before
+  aligning, and the page lists them.
+- Recordings stay on your machine. The page sends them only to the local
+  server.
 
 ## Tests
 
 ```bash
 ../prepare-quran-dataset/.venv/bin/python -m pytest
 ```
+
+If you change how an alignment is produced, bump `CACHE_VERSION` in
+`viewer.py` so old cached results are not reused.
