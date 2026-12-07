@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="ar">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مستعرض محاذاة المجموعات</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Noto+Naskh+Arabic:wght@500;700&display=swap">
+<style>
+/* Layout: one recording-desk column — file tabs, transport bar, zoomable track (ruler + wave + group regions), group index. */
+:root {
+  --bg: #eef2f1; --surface: #ffffff; --ink: #14201d; --muted: #5b6b66; --line: #d5dedb;
+  --accent: #0d6e64; --accent-ink: #ffffff; --wave: #a3b2ae;
+  --g1: rgba(13, 110, 100, .10); --g2: rgba(180, 104, 20, .11);
+  --g-active: rgba(13, 110, 100, .24); --g-edge: rgba(20, 32, 29, .18);
+  --spike: #6a4fd6; --spike-bg: rgba(106, 79, 214, .06);
+  --font-ui: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-ph: "Noto Naskh Arabic", "Amiri", "Scheherazade New", serif;
+  --font-num: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d1412; --surface: #141e1b; --ink: #e3ebe8; --muted: #8d9e99; --line: #26332f;
+  --accent: #3cc9b6; --accent-ink: #06231f; --wave: #3e4f4a;
+  --g1: rgba(60, 201, 182, .09); --g2: rgba(230, 160, 70, .10);
+  --g-active: rgba(60, 201, 182, .24); --g-edge: rgba(227, 235, 232, .16);
+  --spike: #ad9bff; --spike-bg: rgba(173, 155, 255, .07); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0d1412; --surface: #141e1b; --ink: #e3ebe8; --muted: #8d9e99; --line: #26332f;
+  --accent: #3cc9b6; --accent-ink: #06231f; --wave: #3e4f4a;
+  --g1: rgba(60, 201, 182, .09); --g2: rgba(230, 160, 70, .10);
+  --g-active: rgba(60, 201, 182, .24); --g-edge: rgba(227, 235, 232, .16);
+  --spike: #ad9bff; --spike-bg: rgba(173, 155, 255, .07); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0 }
+.tab.failed .m { color: #c2410c }
+.tab.pending .m { color: var(--accent) }
+[hidden] { display: none !important }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.6 }
+.shell { max-width: 1360px; margin: 0 auto; padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 22px; align-items: start }
+.wrap { display: grid; gap: 18px; min-width: 0 }
+header { display: grid; gap: 2px }
+h1 { margin: 0; font-size: 1.45rem; font-weight: 600; text-wrap: balance }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: .88rem }
+
+.files { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); display: grid; gap: 8px;
+  max-height: calc(100vh - 32px); grid-template-rows: auto auto auto auto minmax(0, 1fr) }
+.files h2 { font-size: .8rem; color: var(--muted); font-weight: 500; letter-spacing: .02em; display: flex; justify-content: space-between }
+.files input { width: 100%; font: inherit; font-size: .85rem; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink) }
+.files input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.tabs { display: grid; gap: 2px; overflow-y: auto; align-content: start; padding: 4px; margin: -4px; scrollbar-width: thin }
+.tab { display: grid; gap: 1px; text-align: start; padding: 8px 10px; border-radius: 8px; border: 0;
+  background: transparent; color: var(--ink); cursor: pointer; border-inline-start: 3px solid transparent }
+.tab:hover { background: var(--surface) }
+.tab .n { font: 500 .85rem var(--font-num); direction: ltr; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tab .m { font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums }
+.tab[aria-selected="true"] { background: var(--surface); border-inline-start-color: var(--accent) }
+.tab[aria-selected="true"] .n { color: var(--accent) }
+@media (max-width: 760px) {
+  .shell { grid-template-columns: minmax(0, 1fr) }
+  .files { position: static; max-height: none; grid-template-rows: auto }
+  .files input { display: none }
+  .tabs { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; overflow-y: hidden }
+}
+
+.desk { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 14px 18px; border-bottom: 1px solid var(--line) }
+.play { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center; cursor: pointer; flex: none }
+.play svg { width: 20px; height: 20px; fill: currentColor }
+.time { font: 500 1rem var(--font-num); font-variant-numeric: tabular-nums; direction: ltr }
+.time span { color: var(--muted) }
+.now { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 }
+.now .lbl { color: var(--muted); font-size: .8rem; letter-spacing: .02em; white-space: nowrap }
+.now .ph { font: 700 1.7rem/1 var(--font-ph); padding-top: 6px; min-height: 2.2rem }
+.now .rng { font: .8rem var(--font-num); color: var(--muted); direction: ltr }
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; color: var(--muted); font-size: .82rem; flex-basis: 100% }
+.opts label { display: flex; align-items: center; gap: 6px }
+.opts input[type=range] { width: 110px; accent-color: var(--accent) }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.seg button { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 4px 10px; cursor: pointer }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink) }
+
+.scroller { overflow-x: auto; direction: ltr; position: relative; scrollbar-width: thin }
+.track { position: relative; height: 290px; user-select: none; touch-action: pan-x }
+.ruler { position: absolute; inset: 0 0 auto 0; height: 30px; border-bottom: 1px solid var(--line); cursor: col-resize }
+.tick { position: absolute; bottom: 0; width: 1px; background: var(--line); height: 6px }
+.tick.major { height: 11px; background: var(--muted) }
+.tick b { position: absolute; bottom: 12px; transform: translateX(-50%); font: 400 .7rem var(--font-num); color: var(--muted); white-space: nowrap }
+.lane { position: absolute; inset: 30px 0 54px 0 }
+.strip { position: absolute; inset: auto 0 0 0; height: 54px; background: var(--spike-bg); border-top: 1px dashed var(--spike) }
+.strip canvas { position: absolute; inset: 0 }
+.desk.no-align #regions, .desk.no-align .now { visibility: hidden }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 10px 18px 0; font-size: .8rem; color: var(--muted) }
+.legend span { display: inline-flex; align-items: center; gap: 7px }
+.sw { width: 14px; height: 14px; border-radius: 3px; flex: none }
+.sw.model { background: var(--spike-bg); border: 1px dashed var(--spike); box-shadow: inset 2px 0 0 var(--spike) }
+.sw.align { background: var(--g1); border: 1px solid var(--accent) }
+
+/* what the model gives vs what the task adds */
+.explain { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px 16px }
+.explain summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--ink) }
+.explain summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px }
+.step { display: grid; gap: 8px; align-content: start; padding: 14px; border-radius: 10px; border: 1px solid var(--line) }
+.step.model { border-color: var(--spike); background: var(--spike-bg) }
+.step.align { border-color: var(--accent); background: var(--g1) }
+.step h3 { margin: 0; font-size: .95rem; display: flex; align-items: center; gap: 8px }
+.step p { margin: 0; font-size: .85rem; color: var(--muted); line-height: 1.7 }
+.step .k { font-size: .72rem; color: var(--muted); letter-spacing: .02em }
+.step .ph-line { font: 700 1.2rem/1.9 var(--font-ph); word-break: break-all; color: var(--ink) }
+.step .facts { font-size: .8rem; color: var(--ink); font-variant-numeric: tabular-nums }
+.step .facts b { font-family: var(--font-num); font-weight: 500 }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.region { position: absolute; top: 0; bottom: 0; border-inline-start: 1px solid var(--g-edge); cursor: pointer;
+  display: flex; justify-content: center; background: var(--g1); transition: background .12s }
+.region.alt { background: var(--g2) }
+.region:hover { background: var(--g-active) }
+.region.active { background: var(--g-active); box-shadow: inset 0 -3px 0 var(--accent) }
+.region:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.region .t { font: 700 1.15rem/1 var(--font-ph); padding-top: 10px; white-space: nowrap; direction: rtl; pointer-events: none }
+.region.narrow .t { display: none }
+.head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; z-index: 3 }
+.head::before { content: ""; position: absolute; top: 0; left: -7px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--ink); pointer-events: auto; cursor: grab }
+.loading { position: absolute; inset: 30px 0 0; display: grid; place-items: center; color: var(--muted) }
+
+.hint { margin: 0; padding: 10px 18px; color: var(--muted); font-size: .8rem; border-top: 1px solid var(--line) }
+.hint kbd { font: .75rem var(--font-num); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px }
+
+h2 { margin: 0; font-size: 1rem; font-weight: 600 }
+.idx-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap }
+.idx-head p { margin: 0; color: var(--muted); font-size: .82rem }
+.groups { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { display: grid; justify-items: center; gap: 2px; padding: 6px 10px 5px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); cursor: pointer; min-width: 52px }
+.chip .p { font: 700 1.15rem/1.3 var(--font-ph) }
+.chip .d { font: .68rem var(--font-num); color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr }
+.chip.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) }
+.chip:focus-visible, .tab:focus-visible, .play:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.note { color: var(--muted); font-size: .8rem; margin: 0 }
+
+/* adding samples */
+.btn { font: 500 .85rem var(--font-ui); padding: 7px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink) }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink) }
+.note-row { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between }
+.note-row .btn { flex: none; padding: 4px 10px; font-size: .78rem }
+.badge { font-size: .7rem; padding: 0 6px; border-radius: 999px; background: var(--g1); color: var(--accent); margin-inline-start: 4px }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.add-row { display: flex; gap: 6px }
+.add-row .primary { flex: 1 }
+.status { font-size: .76rem; color: var(--muted); display: grid; gap: 5px }
+.status .meter { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden }
+.status .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s }
+.folder { font-size: .72rem; color: var(--muted); padding: 10px 10px 2px; letter-spacing: .02em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: right }
+.tab.pending { opacity: .6 }
+.empty { display: grid; place-items: center; text-align: center; gap: 14px; padding: 56px 20px;
+  border: 2px dashed var(--line); border-radius: 14px; background: var(--surface) }
+.empty h2 { font-size: 1.15rem }
+.empty p { margin: 0; color: var(--muted); max-width: 46ch }
+.empty .btn { font-size: .95rem; padding: 10px 18px }
+body.dragging .empty, body.dragging .desk { border-color: var(--accent) }
+.drop-veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 1.2rem; color: var(--accent) }
+@media (prefers-reduced-motion: reduce) { .region { transition: none } }
+</style>
+
+<div class="shell" dir="rtl">
+<aside class="files" aria-label="الملفات">
+  <h2><span>الملفات</span><span id="fileCount"></span></h2>
+  <div class="add-row">
+    <button class="btn primary" id="addDir">إضافة مجلد</button>
+    <button class="btn" id="addFiles" title="إضافة ملفات صوتية مفردة">ملفات</button>
+  </div>
+  <input id="pickDir" type="file" webkitdirectory multiple hidden>
+  <input id="pickFiles" type="file" accept="audio/*,.flac,.opus" multiple hidden>
+  <div class="status" id="status" aria-live="polite"><span id="statusText"></span><div class="meter" id="meter" hidden><i id="meterBar"></i></div></div>
+  <input id="fileFilter" type="search" placeholder="ابحث باسم الملف" aria-label="ابحث باسم الملف">
+  <div class="tabs" role="tablist" aria-orientation="vertical" id="tabs"></div>
+</aside>
+<div class="wrap">
+  <header>
+    <h1>مستعرض محاذاة المجموعات الصوتية</h1>
+    <p class="sub" id="sub">نتائج <code>force_align</code></p>
+  </header>
+
+  <section class="empty" id="empty">
+    <h2>افتح مجلد العينات</h2>
+    <p>اختر مجلدًا فيه مقاطع صوتية (wav أو mp3 أو flac…) أو اسحبه إلى هذه الصفحة. يُحاذى كل مقطع ويظهر هنا فور جاهزيته.</p>
+    <button class="btn primary" id="emptyAdd">اختيار مجلد</button>
+  </section>
+
+  <details class="explain" id="explain" open hidden>
+    <summary>ماذا ترى هنا؟ الفرق بين مخرج النموذج ونتيجة المهمة</summary>
+    <div class="steps">
+      <div class="step model">
+        <h3><i class="sw model"></i>أولًا: ما يُخرجه النموذج وحده</h3>
+        <p>النموذج يسمع الصوت إطارًا بعد إطار (كل إطار <span id="frameMs">40</span> ms) ويختار في كل إطار حرفًا أو «لا شيء». فيُخرج قممًا قصيرة متفرقة، تراها في الشريط البنفسجي تحت الموجة: تعرف منها <b>ماذا</b> قيل، لكن لا تعرف <b>أين يبدأ</b> كل صوت ولا <b>أين ينتهي</b>.</p>
+        <span class="k" id="modelTextLabel">النص الذي فهمه النموذج</span>
+        <div class="ph-line" id="modelText">—</div>
+        <div class="facts" id="modelFacts"></div>
+      </div>
+      <div class="step align">
+        <h3><i class="sw align"></i>ثانيًا: ما تضيفه المهمة (المحاذاة القسرية)</h3>
+        <p><code>force_align</code> يأخذ النص نفسه ويقسمه إلى مجموعات صوتية (حرف بحركته، مدّ، غنّة…)، ثم يحدد لكل مجموعة <b>بدايتها ونهايتها</b> بالمللي ثانية، فتغطي المجموعات الصوت كله بلا فجوات ولا تداخل. هذه هي المناطق المظللة فوق الموجة.</p>
+        <span class="k" id="alignTextLabel">النص الذي حوذي</span>
+        <div class="ph-line" id="alignText">—</div>
+        <div class="facts" id="alignFacts"></div>
+      </div>
+    </div>
+  </details>
+
+  <section class="desk" id="desk" hidden>
+    <div class="bar">
+      <button class="play" id="play" aria-label="تشغيل"><svg viewBox="0 0 24 24" id="playIcon"><path d="M7 4l13 8-13 8z"/></svg></button>
+      <div class="time" id="time">0:00.000 <span>/ 0:00.000</span></div>
+      <div class="now">
+        <span class="lbl">المجموعة الحالية</span>
+        <span class="ph" id="nowPh">—</span>
+        <span class="rng" id="nowRng"></span>
+      </div>
+      <div class="opts">
+        <label for="zoom">التكبير <input id="zoom" type="range" min="60" max="700" value="260"></label>
+        <label for="showAlign"><input id="showAlign" type="checkbox" checked> إظهار نتيجة المحاذاة</label>
+        <span>اتجاه الزمن
+          <span class="seg" role="group"><button id="dirRtl" aria-pressed="true">← من اليمين</button><button id="dirLtr" aria-pressed="false">من اليسار →</button></span>
+        </span>
+      </div>
+    </div>
+    <div class="scroller" id="scroller">
+      <div class="track" id="track">
+        <div class="ruler" id="ruler"></div>
+        <div class="lane" id="lane">
+          <canvas id="waveBase"></canvas>
+          <div id="regions"></div>
+          <canvas id="wavePlayed"></canvas>
+          <div class="loading" id="loading">جارٍ تحميل الصوت…</div>
+        </div>
+        <div class="strip" id="strip"><canvas id="spikes"></canvas></div>
+        <div class="head" id="head"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw model"></i>الشريط السفلي: ما يُخرجه النموذج، قمة لكل حرف في إطار واحد</span>
+      <span><i class="sw align"></i>المناطق المظللة: نتيجة المحاذاة، بداية ونهاية كل مجموعة</span>
+    </div>
+    <p class="hint">اضغط منطقة مظللة لسماع مجموعتها وحدها · اسحب المؤشر أو اضغط على المسطرة للانتقال · <kbd>Space</kbd> تشغيل/إيقاف · <kbd>←</kbd> <kbd>→</kbd> المجموعة التالية/السابقة</p>
+  </section>
+
+  <section style="display:grid;gap:10px" id="index" hidden>
+    <div class="idx-head"><h2>المجموعات بالترتيب</h2><p id="idxMeta"></p></div>
+    <div class="groups" id="groups"></div>
+  </section>
+  <div class="note-row" id="noteRow" hidden>
+    <p class="note" id="note"></p>
+    <button class="btn" id="realign" title="تشغيل النموذج على هذا الملف من جديد، وتحديث نتيجته المحفوظة">أعد المحاذاة</button>
+  </div>
+</div>
+</div>
+<div class="drop-veil" id="veil" hidden>أفلت المجلد لإضافته</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const S = { data: null, file: null, buf: null, peaks: null, ctx: null, src: null,
+    playing: false, t0: 0, off: 0, end: 0, pos: 0, pps: 260, rtl: true, active: -1, dragging: false };
+
+  const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + (s - m * 60).toFixed(3).padStart(6, "0"); };
+  const dur = () => S.file.duration_ms / 1000;
+  const W = () => Math.ceil(dur() * S.pps);
+  const tToX = (t) => (S.rtl ? dur() - t : t) * S.pps;
+  const xToT = (x) => { const t = x / S.pps; return Math.min(dur(), Math.max(0, S.rtl ? dur() - t : t)); };
+  const ctx = () => (S.ctx ||= new (window.AudioContext || window.webkitAudioContext)());
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  async function decode(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return ctx().decodeAudioData(await res.arrayBuffer());
+  }
+
+  // ---- playback ----
+  function stopSrc() { if (S.src) { S.src.onended = null; try { S.src.stop(); } catch {} S.src = null; } }
+  function position() { return S.playing ? Math.min(S.end, S.off + (ctx().currentTime - S.t0)) : S.pos; }
+  function play(from, to) {
+    if (!S.buf) return;
+    stopSrc(); ctx().resume();
+    const src = ctx().createBufferSource();
+    src.buffer = S.buf; src.connect(ctx().destination);
+    src.start(0, from, Math.max(0.01, to - from));
+    S.src = src; S.playing = true; S.t0 = ctx().currentTime; S.off = from; S.end = to;
+    src.onended = () => { if (S.src === src) { S.src = null; S.playing = false; S.pos = to; syncIcon(); } };
+    syncIcon();
+  }
+  function pause() { S.pos = position(); S.playing = false; stopSrc(); syncIcon(); }
+  function toggle() { if (S.playing) pause(); else play(S.pos >= dur() - 0.005 ? 0 : S.pos, dur()); }
+  function seek(t) { S.pos = t; if (S.playing) play(t, dur()); }
+  function playGroup(i) { const g = S.file.groups[i]; S.pos = g.start / 1000; play(g.start / 1000, g.end / 1000); }
+  function syncIcon() {
+    $("playIcon").innerHTML = S.playing ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4l13 8-13 8z"/>';
+    $("play").setAttribute("aria-label", S.playing ? "إيقاف مؤقت" : "تشغيل");
+  }
+
+  // ---- drawing ----
+  function computePeaks() {
+    const ch = S.buf.getChannelData(0), cols = W(), per = ch.length / cols, out = new Float32Array(cols * 2);
+    let peak = 1e-6;
+    for (let c = 0; c < cols; c++) {
+      let lo = 1, hi = -1; const a = Math.floor(c * per), b = Math.min(ch.length, Math.floor((c + 1) * per) + 1);
+      for (let i = a; i < b; i++) { const v = ch[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      out[c * 2] = lo; out[c * 2 + 1] = hi; peak = Math.max(peak, -lo, hi);
+    }
+    S.peaks = { out, peak };
+  }
+  function drawWave(canvas, color) {
+    const dpr = window.devicePixelRatio || 1, w = W(), h = canvas.parentElement.clientHeight;
+    canvas.width = Math.min(32000, w * dpr); canvas.height = h * dpr;
+    const g = canvas.getContext("2d"); g.setTransform(canvas.width / w, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h); g.fillStyle = color;
+    const mid = h * 0.56, amp = h * 0.38 / S.peaks.peak, { out } = S.peaks;
+    for (let c = 0; c < w; c++) {
+      const x = S.rtl ? w - 1 - c : c, lo = out[c * 2] * amp, hi = out[c * 2 + 1] * amp;
+      g.fillRect(x, mid - hi, 1, Math.max(1, hi - lo));
+    }
+  }
+  function layout() {
+    if (!S.file) return;
+    $("track").style.width = W() + "px";
+    // ruler
+    const r = $("ruler"); r.innerHTML = "";
+    const step = S.pps >= 200 ? 0.1 : 0.25;
+    for (let k = 0; k * step <= dur() + 1e-9; k++) {
+      const t = +(k * step).toFixed(3), major = Math.abs(t - Math.round(t * 2) / 2) < 1e-6;
+      const d = document.createElement("i"); d.className = "tick" + (major ? " major" : "");
+      d.style.left = tToX(t) + "px";
+      if (major) d.innerHTML = "<b>" + t.toFixed(1) + " ث</b>";
+      r.appendChild(d);
+    }
+    // regions
+    const box = $("regions"); box.innerHTML = "";
+    S.file.groups.forEach((g, i) => {
+      const el = document.createElement("div");
+      const a = tToX(g.start / 1000), b = tToX(g.end / 1000);
+      el.className = "region" + (i % 2 ? " alt" : "") + (i === S.active ? " active" : "");
+      el.style.left = Math.min(a, b) + "px"; el.style.width = Math.abs(b - a) + "px";
+      el.tabIndex = 0; el.dataset.i = i;
+      el.title = g.text + "  ·  " + g.start + "–" + g.end + " ms";
+      el.setAttribute("role", "button"); el.setAttribute("aria-label", "تشغيل " + g.text);
+      el.innerHTML = '<span class="t">' + esc(g.text) + "</span>";
+      box.appendChild(el);
+      const t = el.firstChild; if (t.scrollWidth > Math.abs(b - a) - 4) el.classList.add("narrow");
+    });
+    if (S.buf) { computePeaks(); drawWave($("waveBase"), css("--wave")); drawWave($("wavePlayed"), css("--accent")); }
+    drawSpikes();
+    frame(true);
+  }
+  // The model's raw output: one mark per frame where it picked a phoneme.
+  function drawSpikes() {
+    const c = $("spikes"), dpr = window.devicePixelRatio || 1, w = W(), h = c.parentElement.clientHeight;
+    c.width = Math.min(32000, w * dpr); c.height = h * dpr;
+    const g = c.getContext("2d"); g.setTransform(c.width / w, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const frames = S.file.frames || [], fs = (S.file.frame_ms || 40) / 1000;
+    if (!frames.length) {
+      g.fillStyle = css("--muted"); g.font = "12px " + css("--font-ui"); g.textAlign = "center";
+      g.fillText("مخرج النموذج غير محفوظ في هذه النتائج", Math.min(w, $("scroller").clientWidth) / 2 + (S.rtl ? Math.max(0, w - $("scroller").clientWidth) : 0), h / 2 + 4);
+      return;
+    }
+    const color = css("--spike"), fw = Math.max(1.5, fs * S.pps - 1);
+    g.fillStyle = color; g.textAlign = "center"; g.font = "700 15px " + css("--font-ph");
+    let lastLabel = -1e9;
+    frames.forEach((tok, i) => {
+      if (!tok) return;
+      const x = tToX((i + 0.5) * fs);
+      g.fillRect(x - fw / 2, 6, fw, 16);
+      if (tok !== frames[i - 1] && Math.abs(x - lastLabel) >= 11) { g.fillText(/^\p{M}/u.test(tok) ? "\u25CC" + tok : tok, x, 44); lastLabel = x; }
+    });
+  }
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+  function groupAt(t) {
+    const ms = t * 1000, gs = S.file.groups;
+    for (let i = 0; i < gs.length; i++) if (ms < gs[i].end || i === gs.length - 1) return i;
+    return -1;
+  }
+  function setActive(i) {
+    if (i === S.active) return;
+    const regs = $("regions").children, chips = $("groups").children;
+    if (S.active >= 0) { regs[S.active]?.classList.remove("active"); chips[S.active]?.classList.remove("active"); }
+    S.active = i;
+    if (i >= 0) {
+      regs[i]?.classList.add("active"); chips[i]?.classList.add("active");
+      const g = S.file.groups[i];
+      $("nowPh").textContent = g.text; $("nowRng").textContent = g.start + "–" + g.end + " ms";
+    }
+  }
+  function frame(force) {
+    if (!S.file) return;
+    const t = position(), x = tToX(t);
+    $("head").style.left = x + "px";
+    const p = $("wavePlayed");
+    p.style.clipPath = S.rtl ? `inset(0 0 0 ${x}px)` : `inset(0 calc(100% - ${x}px) 0 0)`;
+    $("time").innerHTML = fmt(t) + " <span>/ " + fmt(dur()) + "</span>";
+    setActive(groupAt(t));
+    if (S.playing && !S.dragging) {
+      const sc = $("scroller"), vw = sc.clientWidth;
+      if (x < sc.scrollLeft + 40 || x > sc.scrollLeft + vw - 40) sc.scrollLeft = S.rtl ? x - vw * 0.7 : x - vw * 0.3;
+    }
+  }
+  (function loop() { frame(); requestAnimationFrame(loop); })();
+
+  // ---- file switching ----
+  async function openFile(i) {
+    pause(); S.file = S.data.files[i]; S.buf = null; S.pos = 0; S.active = -1; S.current = i;
+    $("empty").hidden = true; $("desk").hidden = false; $("index").hidden = false;
+    $("tabs").querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", +b.dataset.i === i));
+    $("loading").hidden = false;
+    $("loading").textContent = S.file.status === "pending" ? "قيد المحاذاة… يظهر المقطع هنا عند انتهائه" : "جارٍ تحميل الصوت…";
+    [$("waveBase"), $("wavePlayed")].forEach((c) => c.getContext("2d").clearRect(0, 0, c.width, c.height));
+    const gs = S.file.groups;
+    $("groups").innerHTML = gs.map((g, k) =>
+      `<button class="chip" data-i="${k}"><span class="p">${esc(g.text)}</span><span class="d">${g.end - g.start} ms</span></button>`).join("");
+    $("idxMeta").textContent = gs.length + " مجموعة · " + fmt(dur()) + " ث";
+    $("nowPh").textContent = "—"; $("nowRng").textContent = "";
+    fillExplain(S.file);
+    $("noteRow").hidden = false;
+    $("realign").disabled = S.file.status === "pending";
+    $("note").textContent = (S.file.cached ? "هذه النتيجة محفوظة من فحص سابق لنفس الملف، فلم يُشغَّل النموذج عليه. " : "") + (S.file.error
+      ? "تعذّرت محاذاة هذا الملف: " + S.file.error
+      : S.file.source === "greedy"
+        ? "لا يوجد نص مرجعي لهذا الملف، فالمجموعات مأخوذة من فك الترميز الجشع للنموذج نفسه ثم حوذيت على الصوت." +
+          (S.file.dropped ? " " + droppedNote(S.file) : "")
+        : "حوذي هذا الملف على النص المرجعي من ملف النصوص.");
+    layout();
+    $("scroller").scrollLeft = S.rtl ? $("track").scrollWidth : 0;
+    const f = S.file;
+    if (f.status === "pending") return;
+    try { const b = await decode(f.audio); if (S.file !== f) return; S.buf = b; $("loading").hidden = true; layout(); }
+    catch (e) { $("loading").textContent = "تعذّر فك ترميز الصوت: " + e.message; }
+  }
+
+  // ---- explanation ----
+  function collapse(frames) {
+    let out = "", prev = "";
+    for (const t of frames) { if (t && t !== prev) out += t; prev = t; }
+    return out;
+  }
+  // Diacritics the server removed from the model's text before aligning it.
+  function droppedNote(f) {
+    if (!f.dropped) return "";
+    const marks = [...f.dropped].map((c) => (/^\p{M}/u.test(c) ? "◌" + c : c)).join(" ");
+    return `حُذف ${[...f.dropped].length} من حروف النموذج لا تقع في أي مجموعة (${marks})، كحركة لا حرف قبلها، ثم حوذي الباقي.`;
+  }
+  function fillExplain(f) {
+    $("explain").hidden = false;
+    const frames = f.frames || [], spikes = frames.filter(Boolean).length;
+    $("frameMs").textContent = Math.round(f.frame_ms || 40);
+    if (f.status === "pending") {
+      ["modelText", "alignText"].forEach((id) => $(id).textContent = "…");
+      $("modelFacts").textContent = $("alignFacts").textContent = "قيد المعالجة";
+      return;
+    }
+    $("modelText").textContent = frames.length ? collapse(frames) : (f.source === "greedy" ? f.phonemes : "—");
+    $("modelFacts").innerHTML = frames.length
+      ? `<b>${frames.length}</b> إطارًا، منها <b>${spikes}</b> فيها حرف و<b>${frames.length - spikes}</b> فارغة. لا توجد أي بداية أو نهاية.`
+      : "مخرج النموذج غير محفوظ في هذه النتائج (أُنشئت بنسخة سابقة).";
+    $("alignTextLabel").textContent = f.source === "transcript" ? "النص المرجعي الذي حوذي (من ملف النصوص)" : "النص الذي حوذي (هو نفسه ما فهمه النموذج)";
+    $("alignText").textContent = f.groups.length ? f.groups.map((g) => g.text).join(" · ") : (f.phonemes || "—");
+    if (f.error) { $("alignFacts").textContent = "تعذّرت المحاذاة: " + f.error; return; }
+    const longest = f.groups.reduce((a, g) => (g.end - g.start > a.end - a.start ? g : a), f.groups[0]);
+    $("alignFacts").innerHTML = `<b>${f.groups.length}</b> مجموعة تغطي <b>${(f.duration_ms / 1000).toFixed(2)}</b> ث كاملة.` +
+      (longest ? ` أطولها «${esc(longest.text)}» من <b>${longest.start}</b> إلى <b>${longest.end}</b> ms.` : "") +
+      (f.dropped ? " " + esc(droppedNote(f)) : "");
+  }
+
+  // ---- events ----
+  $("showAlign").addEventListener("change", (e) => $("desk").classList.toggle("no-align", !e.target.checked));
+  $("explain").addEventListener("toggle", () => { try { localStorage.setItem("explainOpen", $("explain").open ? "1" : "0"); } catch {} });
+  try { if (localStorage.getItem("explainOpen") === "0") $("explain").open = false; } catch {}
+  $("play").onclick = toggle;
+  $("regions").addEventListener("click", (e) => { const r = e.target.closest(".region"); if (r) playGroup(+r.dataset.i); });
+  $("regions").addEventListener("keydown", (e) => { const r = e.target.closest(".region"); if (r && e.key === "Enter") playGroup(+r.dataset.i); });
+  $("groups").addEventListener("click", (e) => { const c = e.target.closest(".chip"); if (c) playGroup(+c.dataset.i); });
+  $("tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) openFile(+b.dataset.i); });
+  $("fileFilter").addEventListener("input", applyFilter);
+
+  const trackX = (e) => e.clientX - $("track").getBoundingClientRect().left;
+  function startDrag(e) {
+    e.preventDefault(); S.dragging = true; const wasPlaying = S.playing; if (wasPlaying) pause();
+    S.pos = xToT(trackX(e));
+    const move = (ev) => { S.pos = xToT(trackX(ev)); };
+    const up = () => { S.dragging = false; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); if (wasPlaying) play(S.pos, dur()); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  $("ruler").addEventListener("pointerdown", startDrag);
+  $("head").addEventListener("pointerdown", startDrag);
+
+  $("zoom").addEventListener("input", (e) => {
+    const sc = $("scroller"), tc = xToT(sc.scrollLeft + sc.clientWidth / 2);
+    S.pps = +e.target.value; layout(); sc.scrollLeft = tToX(tc) - sc.clientWidth / 2;
+  });
+  function setDir(rtl) {
+    S.rtl = rtl; $("dirRtl").setAttribute("aria-pressed", rtl); $("dirLtr").setAttribute("aria-pressed", !rtl);
+    layout(); const sc = $("scroller"); sc.scrollLeft = tToX(position()) - sc.clientWidth / 2;
+  }
+  $("dirRtl").onclick = () => setDir(true); $("dirLtr").onclick = () => setDir(false);
+
+  document.addEventListener("keydown", (e) => {
+    if (!S.file || e.target.matches("input")) return;
+    if (e.code === "Space") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const forward = (e.key === "ArrowLeft") === S.rtl;
+      const i = Math.min(S.file.groups.length - 1, Math.max(0, (S.active < 0 ? 0 : S.active) + (forward ? 1 : -1)));
+      playGroup(i);
+    }
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", layout);
+  new MutationObserver(layout).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  addEventListener("resize", () => layout());
+
+  // ---- file list ----
+  const AUDIO = /\.(wav|mp3|flac|ogg|m4a|opus|aac|webm)$/i;
+  const tabMeta = (f) => f.status === "pending" ? "قيد المحاذاة…"
+    : (f.duration_ms / 1000).toFixed(2) + " ث · " + (f.error ? "فشلت المحاذاة" : f.groups.length + " مجموعة") +
+      (f.cached ? '<span class="badge" title="من فحص سابق، بلا تشغيل النموذج">محفوظ</span>' : "");
+  function renderList() {
+    let html = "", folder = null;
+    S.data.files.forEach((f, i) => {
+      if (f.folder !== folder) { folder = f.folder; html += `<div class="folder" title="${esc(folder)}">${esc(folder)}</div>`; }
+      const cls = "tab" + (f.error ? " failed" : "") + (f.status === "pending" ? " pending" : "");
+      html += `<button class="${cls}" role="tab" data-i="${i}" title="${esc(f.rel || f.name)}" aria-selected="${i === S.current}">` +
+        `<span class="n">${esc(f.name)}</span><span class="m">${tabMeta(f)}</span></button>`;
+    });
+    $("tabs").innerHTML = html;
+    $("fileCount").textContent = S.data.files.length || "";
+    applyFilter();
+  }
+  function applyFilter() {
+    const q = $("fileFilter").value.trim().toLowerCase();
+    $("tabs").querySelectorAll(".tab").forEach((b) => { b.hidden = !!q && !b.title.toLowerCase().includes(q); });
+  }
+
+  // ---- adding samples ----
+  const queue = []; let busy = false, done = 0, total = 0, fromCache = 0;
+  function addFiles(items) {
+    const seen = new Set(S.data.files.map((f) => f.key));
+    const fresh = items
+      .filter(({ file }) => AUDIO.test(file.name))
+      .map(({ file, rel }) => ({ file, rel, key: rel + ":" + file.size }))
+      .filter((x) => !seen.has(x.key))
+      .sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }));
+    if (!fresh.length) { setStatus(items.length ? "لا توجد ملفات صوتية جديدة في ما اخترته." : ""); return; }
+    const first = S.data.files.length;
+    for (const x of fresh) {
+      const parts = x.rel.split("/");
+      const entry = { name: parts[parts.length - 1], rel: x.rel, key: x.key, file: x.file,
+        folder: parts.length > 1 ? parts.slice(0, -1).join("/") : "ملفات مفردة",
+        status: "pending", duration_ms: 0, groups: [], phonemes: "", audio: null };
+      S.data.files.push(entry); queue.push(entry);
+    }
+    total += fresh.length;
+    renderList();
+    if (S.current == null) openFile(first);
+    pump();
+  }
+  async function pump() {
+    if (busy) return; busy = true;
+    while (queue.length) {
+      const entry = queue.shift();
+      setStatus(`يحاذي ${done + 1} من ${total}: ${entry.name}`, done / total);
+      try {
+        const url = "api/align?name=" + encodeURIComponent(entry.rel) + (entry.force ? "&force=1" : "");
+        const res = await fetch(url, { method: "POST", body: entry.file });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const r = await res.json();
+        Object.assign(entry, r, { name: entry.name, status: "done", audio: entry.audio || URL.createObjectURL(entry.file) });
+        if (r.cached) fromCache++;
+      } catch (e) {
+        Object.assign(entry, { status: "done", error: "تعذّر الاتصال بالخادم: " + e.message, audio: entry.audio || URL.createObjectURL(entry.file) });
+      }
+      delete entry.force;
+      done++;
+      renderList();
+      if (S.data.files[S.current] === entry) openFile(S.current);
+    }
+    busy = false;
+    setStatus(`اكتملت المحاذاة: ${done} من ${total}` + (fromCache ? `، منها ${fromCache} محفوظة من فحص سابق.` : "."), null);
+  }
+  // Run the model on the open file again, replacing its cached result.
+  $("realign").onclick = async () => {
+    const entry = S.data.files[S.current];
+    if (!entry || entry.status === "pending") return;
+    try { if (!entry.file) entry.file = await (await fetch(entry.audio)).blob(); }
+    catch (e) { setStatus("تعذّر قراءة الصوت: " + e.message, null); return; }
+    Object.assign(entry, { status: "pending", force: true, cached: false, error: null, groups: [], frames: [] });
+    queue.push(entry); total++;
+    renderList(); openFile(S.current); pump();
+  };
+  function setStatus(text, frac) {
+    $("statusText").textContent = text;
+    $("meter").hidden = frac == null;
+    if (frac != null) $("meterBar").style.width = Math.round(frac * 100) + "%";
+  }
+  const fromPicker = (list) => [...list].map((file) => ({ file, rel: file.webkitRelativePath || file.name }));
+  $("addDir").onclick = $("emptyAdd").onclick = () => $("pickDir").click();
+  $("addFiles").onclick = () => $("pickFiles").click();
+  $("pickDir").onchange = (e) => { addFiles(fromPicker(e.target.files)); e.target.value = ""; };
+  $("pickFiles").onchange = (e) => { addFiles(fromPicker(e.target.files)); e.target.value = ""; };
+
+  // drag & drop of folders or files
+  async function walk(entry) {
+    if (entry.isFile) return [{ file: await new Promise((ok, no) => entry.file(ok, no)), rel: entry.fullPath.replace(/^\//, "") }];
+    const reader = entry.createReader(), out = [];
+    for (;;) {
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) break;
+      for (const e of batch) out.push(...await walk(e));
+    }
+    return out;
+  }
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; dragDepth++; $("veil").hidden = false; });
+  addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("veil").hidden = true; } });
+  addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; $("veil").hidden = true;
+    const entries = [...e.dataTransfer.items].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+    if (entries.length) addFiles((await Promise.all(entries.map(walk))).flat());
+    else addFiles(fromPicker(e.dataTransfer.files));
+  });
+
+  // ---- boot ----
+  async function checkModel() {
+    try {
+      const d = await (await fetch("data.json")).json();
+      if (d.model_error) setStatus("تعذّر تحميل النموذج: " + d.model_error, null);
+      else if (!d.model_ready) { if (!busy) setStatus("جارٍ تحميل النموذج… يمكنك إضافة المجلد الآن.", null); setTimeout(checkModel, 2000); }
+      else if (!busy && !total) setStatus("النموذج جاهز.", null);
+    } catch {}
+  }
+  fetch("data.json").then((r) => r.json()).then((d) => {
+    d.files.forEach((f, i) => Object.assign(f, { folder: "ملفات بدء التشغيل", rel: f.name, key: "start:" + i, status: "done" }));
+    S.data = d;
+    $("sub").innerHTML = "النموذج <code>" + esc(d.model) + "</code> · مستوى <code>phonemes</code>";
+    renderList();
+    if (d.files.length) openFile(0);
+    checkModel();
+  }).catch((e) => { setStatus("تعذّر الاتصال بالخادم: " + e.message, null); });
+})();
+</script>

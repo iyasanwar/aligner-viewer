@@ -1,0 +1,7 @@
+# Real recordings and their results stay local
+samples/
+*.aligned.json
+
+__pycache__/
+.pytest_cache/
+*.pyc
